@@ -176,6 +176,7 @@ struct OpenAIClient {
         request.httpBody = try JSONEncoder().encode(requestBody)
         Self.logger.info("Sending AI request via \(destination, privacy: .public). \(logSummary, privacy: .public), bodyBytes=\(request.httpBody?.count ?? 0)")
 
+        let startedAt = Date()
         let (bytes, response) = try await session.bytes(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw OpenAIError.invalidResponse
@@ -205,6 +206,9 @@ struct OpenAIClient {
         var receivedEventCount = 0
         var decodeFailureCount = 0
         var eventTypes: [String: Int] = [:]
+        var firstTextSeconds: TimeInterval?
+        var servedServiceTier: String?
+        var usage: StreamUsage?
 
         for try await line in bytes.lines {
             try Task.checkCancellation()
@@ -224,6 +228,10 @@ struct OpenAIClient {
 
             receivedEventCount += 1
             eventTypes[event.type, default: 0] += 1
+            // The tier that actually served the request can differ from the
+            // one asked for, so keep the latest one the stream reports.
+            servedServiceTier = event.response?.serviceTier ?? servedServiceTier
+            usage = event.response?.usage ?? usage
 
             if let terminalError = event.terminalError(statusCode: httpResponse.statusCode, requestID: requestID) {
                 Self.logStreamFailure(
@@ -241,6 +249,7 @@ struct OpenAIClient {
             switch event.type {
             case "response.output_text.delta":
                 if let delta = event.delta {
+                    firstTextSeconds = firstTextSeconds ?? Date().timeIntervalSince(startedAt)
                     text += delta
                     await onPartialText?(text)
                 }
@@ -282,6 +291,18 @@ struct OpenAIClient {
         }
 
         Self.logger.info("AI stream completed. destination=\(destination, privacy: .public), status=\(httpResponse.statusCode), requestID=\(requestID ?? "unknown", privacy: .public), events=\(receivedEventCount), decodeFailures=\(decodeFailureCount), characters=\(text.count)")
+        DiagnosticLogger.log(
+            Self.completionSummary(
+                destination: destination,
+                requestBody: requestBody,
+                servedServiceTier: servedServiceTier,
+                firstTextSeconds: firstTextSeconds,
+                totalSeconds: Date().timeIntervalSince(startedAt),
+                usage: usage,
+                requestID: requestID
+            ),
+            category: "OpenAI"
+        )
         return text
     }
 
@@ -299,20 +320,54 @@ struct OpenAIClient {
         DiagnosticLogger.log(summary, category: "OpenAI")
     }
 
+    /// One line per answered request, so a slow day can be traced to the tier
+    /// that served it, hidden reasoning, or time spent waiting for the first text.
+    private static func completionSummary(
+        destination: String,
+        requestBody: ResponsesRequest,
+        servedServiceTier: String?,
+        firstTextSeconds: TimeInterval?,
+        totalSeconds: TimeInterval,
+        usage: StreamUsage?,
+        requestID: String?
+    ) -> String {
+        func seconds(_ value: TimeInterval?) -> String {
+            value.map { String(format: "%.2f", $0) } ?? "unknown"
+        }
+        func count(_ value: Int?) -> String {
+            value.map(String.init) ?? "unknown"
+        }
+
+        return "AI request completed. destination=\(destination) model=\(requestBody.model) reasoning=\(requestBody.reasoning?.effort ?? "default") requestedTier=\(requestBody.serviceTier ?? "auto") servedTier=\(servedServiceTier ?? "unknown") firstTextSeconds=\(seconds(firstTextSeconds)) totalSeconds=\(seconds(totalSeconds)) outputTokens=\(count(usage?.outputTokens)) reasoningTokens=\(count(usage?.outputTokensDetails?.reasoningTokens)) requestID=\(requestID ?? "unknown")"
+    }
+
     private static func eventSummary(_ eventTypes: [String: Int]) -> String {
         guard !eventTypes.isEmpty else { return "none" }
         return eventTypes.keys.sorted().map { "\($0):\(eventTypes[$0] ?? 0)" }.joined(separator: ",")
     }
 
     private static func reasoningConfiguration(modelID: String, effort: String) -> ReasoningConfiguration? {
-        let normalizedModelID = modelID.lowercased()
+        reasoningEffortParameter(modelID: modelID, effort: effort).map(ReasoningConfiguration.init(effort:))
+    }
+
+    /// The effort to send, or nil for models that do not take one. Every GPT
+    /// model from 5 onward reasons, so match on the major version rather than
+    /// on one generation's prefix.
+    static func reasoningEffortParameter(modelID: String, effort: String) -> String? {
+        let normalizedModelID = modelID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let normalizedEffort = effort.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalizedEffort.isEmpty else { return nil }
-        guard normalizedModelID.hasPrefix("gpt-5") || normalizedModelID.hasPrefix("o") else {
+
+        if normalizedModelID.hasPrefix("o") {
+            return normalizedEffort
+        }
+        guard normalizedModelID.hasPrefix("gpt-"),
+              let majorVersion = Int(normalizedModelID.dropFirst(4).prefix(while: \.isNumber)),
+              majorVersion >= 5 else {
             return nil
         }
 
-        return ReasoningConfiguration(effort: normalizedEffort)
+        return normalizedEffort
     }
 
     private static func serviceTierParameter(_ serviceTier: String) -> String? {
@@ -381,10 +436,32 @@ private struct ResponsesStreamEvent: Decodable {
 private struct StreamResponse: Decodable {
     let error: StreamErrorDetail?
     let incompleteDetails: StreamIncompleteDetails?
+    let serviceTier: String?
+    let usage: StreamUsage?
 
     private enum CodingKeys: String, CodingKey {
         case error
         case incompleteDetails = "incomplete_details"
+        case serviceTier = "service_tier"
+        case usage
+    }
+}
+
+private struct StreamUsage: Decodable {
+    let outputTokens: Int?
+    let outputTokensDetails: StreamOutputTokensDetails?
+
+    private enum CodingKeys: String, CodingKey {
+        case outputTokens = "output_tokens"
+        case outputTokensDetails = "output_tokens_details"
+    }
+}
+
+private struct StreamOutputTokensDetails: Decodable {
+    let reasoningTokens: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case reasoningTokens = "reasoning_tokens"
     }
 }
 

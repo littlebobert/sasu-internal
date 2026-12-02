@@ -142,6 +142,38 @@ final class OpenAIStreamingTests: XCTestCase {
         }
     }
 
+    func testSendsReasoningEffortToEveryReasoningModel() {
+        for modelID in ["gpt-5.6", "gpt-6-astra", "gpt-6.1-sol", "gpt-7", "o3"] {
+            XCTAssertEqual(
+                OpenAIClient.reasoningEffortParameter(modelID: modelID, effort: " Low "),
+                "low",
+                modelID
+            )
+        }
+    }
+
+    func testOmitsReasoningEffortWhereItDoesNotApply() {
+        XCTAssertNil(OpenAIClient.reasoningEffortParameter(modelID: "gpt-4.1", effort: "low"))
+        XCTAssertNil(OpenAIClient.reasoningEffortParameter(modelID: "gpt-6.1-sol", effort: " "))
+    }
+
+    func testReadsAnswerFromStreamThatReportsTierAndUsage() async throws {
+        let client = makeClient(stream: """
+        data: {"type":"response.created","response":{"service_tier":"ultrafast","error":null,"usage":null}}
+
+        data: {"type":"response.output_text.delta","delta":"Translated."}
+
+        data: {"type":"response.completed","response":{"service_tier":"default","error":null,"incomplete_details":null,"usage":{"input_tokens":12,"output_tokens":40,"output_tokens_details":{"reasoning_tokens":32}}}}
+
+        data: [DONE]
+
+        """)
+
+        let result = try await translate(using: client)
+
+        XCTAssertEqual(result, "Translated.")
+    }
+
     private func makeClient(stream: String, requestID: String = "req_test") -> OpenAIClient {
         MockResponsesURLProtocol.stream = stream
         MockResponsesURLProtocol.requestID = requestID
