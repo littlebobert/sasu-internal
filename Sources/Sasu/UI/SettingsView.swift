@@ -1,4 +1,3 @@
-import Carbon
 import SwiftUI
 
 struct SettingsView: View {
@@ -358,253 +357,79 @@ struct SettingsView: View {
     private var hotkeySection: some View {
         settingsGroup("Hotkeys") {
             VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Sasu Command Wheel")
-                        .font(.caption.bold())
+                Text("Click a hotkey, then press the new key combination. Press Esc to cancel.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                    Text("Current: \(appModel.hotkeyDescription)")
-                        .foregroundStyle(.secondary)
-
-                    Picker("Key", selection: $appModel.hotkeyKeyCode) {
-                        ForEach(HotkeyConfiguration.supportedKeys) { key in
-                            Text(key.name).tag(key.keyCode)
-                        }
-                    }
-                    .frame(maxWidth: 240)
-
-                    HStack {
-                        modifierToggle("Control", isEnabled: {
-                            appModel.hotkeyModifiers & UInt32(controlKey) != 0
-                        }, setEnabled: {
-                            appModel.setHotkeyModifier(UInt32(controlKey), enabled: $0)
-                        })
-                        modifierToggle("Option", isEnabled: {
-                            appModel.hotkeyModifiers & UInt32(optionKey) != 0
-                        }, setEnabled: {
-                            appModel.setHotkeyModifier(UInt32(optionKey), enabled: $0)
-                        })
-                        modifierToggle("Shift", isEnabled: {
-                            appModel.hotkeyModifiers & UInt32(shiftKey) != 0
-                        }, setEnabled: {
-                            appModel.setHotkeyModifier(UInt32(shiftKey), enabled: $0)
-                        })
-                        modifierToggle("Command", isEnabled: {
-                            appModel.hotkeyModifiers & UInt32(cmdKey) != 0
-                        }, setEnabled: {
-                            appModel.setHotkeyModifier(UInt32(cmdKey), enabled: $0)
-                        })
-                    }
-
-                    Button("Reset Command Wheel Hotkey") {
-                        appModel.resetHotkeyToDefault()
-                    }
-                }
+                HotkeyRecorderRow(action: .commandWheel)
 
                 Divider()
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Capture & Ask")
-                        .font(.caption.bold())
-
-                    Text("Current: \(appModel.captureAndAskHotkeyDescription)")
-                        .foregroundStyle(.secondary)
-
-                    Picker("Key", selection: $appModel.captureAndAskHotkeyKeyCode) {
-                        ForEach(HotkeyConfiguration.supportedKeys) { key in
-                            Text(key.name).tag(key.keyCode)
-                        }
-                    }
-                    .frame(maxWidth: 240)
-
-                    HStack {
-                        modifierToggle("Control", isEnabled: {
-                            appModel.captureAndAskHotkeyModifiers & UInt32(controlKey) != 0
-                        }, setEnabled: {
-                            appModel.setCaptureAndAskHotkeyModifier(UInt32(controlKey), enabled: $0)
-                        })
-                        modifierToggle("Option", isEnabled: {
-                            appModel.captureAndAskHotkeyModifiers & UInt32(optionKey) != 0
-                        }, setEnabled: {
-                            appModel.setCaptureAndAskHotkeyModifier(UInt32(optionKey), enabled: $0)
-                        })
-                        modifierToggle("Shift", isEnabled: {
-                            appModel.captureAndAskHotkeyModifiers & UInt32(shiftKey) != 0
-                        }, setEnabled: {
-                            appModel.setCaptureAndAskHotkeyModifier(UInt32(shiftKey), enabled: $0)
-                        })
-                        modifierToggle("Command", isEnabled: {
-                            appModel.captureAndAskHotkeyModifiers & UInt32(cmdKey) != 0
-                        }, setEnabled: {
-                            appModel.setCaptureAndAskHotkeyModifier(UInt32(cmdKey), enabled: $0)
-                        })
-                    }
-
-                    Button("Reset Capture & Ask Hotkey") {
-                        appModel.resetCaptureAndAskHotkeyToDefault()
-                    }
-                }
+                HotkeyRecorderRow(action: .captureAndAsk)
 
                 Divider()
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Translate Selection")
-                        .font(.caption.bold())
-
-                    Text("Select or highlight text, then press the hotkey. With Accessibility access, Sasu reads the selection directly; otherwise it uses a screenshot.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Text("Current: \(appModel.translateSelectionHotkeyDescription)")
-                        .foregroundStyle(.secondary)
-
-                    Picker("Key", selection: $appModel.translateSelectionHotkeyKeyCode) {
-                        ForEach(HotkeyConfiguration.supportedKeys) { key in
-                            Text(key.name).tag(key.keyCode)
-                        }
-                    }
-                    .frame(maxWidth: 240)
-
-                    HStack {
-                        modifierToggle("Control", isEnabled: {
-                            appModel.translateSelectionHotkeyModifiers & UInt32(controlKey) != 0
-                        }, setEnabled: {
-                            appModel.setTranslateSelectionHotkeyModifier(UInt32(controlKey), enabled: $0)
-                        })
-                        modifierToggle("Option", isEnabled: {
-                            appModel.translateSelectionHotkeyModifiers & UInt32(optionKey) != 0
-                        }, setEnabled: {
-                            appModel.setTranslateSelectionHotkeyModifier(UInt32(optionKey), enabled: $0)
-                        })
-                        modifierToggle("Shift", isEnabled: {
-                            appModel.translateSelectionHotkeyModifiers & UInt32(shiftKey) != 0
-                        }, setEnabled: {
-                            appModel.setTranslateSelectionHotkeyModifier(UInt32(shiftKey), enabled: $0)
-                        })
-                        modifierToggle("Command", isEnabled: {
-                            appModel.translateSelectionHotkeyModifiers & UInt32(cmdKey) != 0
-                        }, setEnabled: {
-                            appModel.setTranslateSelectionHotkeyModifier(UInt32(cmdKey), enabled: $0)
-                        })
-                    }
-
-                    Button("Reset Translate Selection Hotkey") {
-                        appModel.resetTranslateSelectionHotkeyToDefault()
-                    }
-                }
+                HotkeyRecorderRow(
+                    action: .translateSelection,
+                    detail: "Select or highlight text, then press the hotkey. With Accessibility access, Sasu reads the selection directly; otherwise it uses a screenshot."
+                )
 
                 Divider()
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Translate & Replace")
-                        .font(.caption.bold())
+                HotkeyRecorderRow(
+                    action: .translateAndReplace,
+                    detail: "Select text in an editable field, then use this command to translate it in the reverse direction and replace it in place. This requires Accessibility permission."
+                )
 
-                    Text("Select text in an editable field, then use this command to translate it in the reverse direction and replace it in place. This requires Accessibility permission.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                Divider()
 
-                    Text("Current: \(appModel.translateAndReplaceHotkeyDescription)")
-                        .foregroundStyle(.secondary)
+                HStack {
+                    Circle()
+                        .fill(appModel.hasAccessibilityAccess ? Color.green : Color.orange)
+                        .frame(width: 10, height: 10)
+                    Text(
+                        appModel.hasAccessibilityAccess
+                            ? LocalizedStringResource("Accessibility permission granted")
+                            : LocalizedStringResource("Accessibility permission required")
+                    )
+                    .foregroundStyle(.secondary)
+                }
 
-                    Picker("Key", selection: $appModel.translateAndReplaceHotkeyKeyCode) {
-                        ForEach(HotkeyConfiguration.supportedKeys) { key in
-                            Text(key.name).tag(key.keyCode)
-                        }
-                    }
-                    .frame(maxWidth: 240)
-
-                    HStack {
-                        modifierToggle("Control", isEnabled: {
-                            appModel.translateAndReplaceHotkeyModifiers & UInt32(controlKey) != 0
-                        }, setEnabled: {
-                            appModel.setTranslateAndReplaceHotkeyModifier(UInt32(controlKey), enabled: $0)
-                        })
-                        modifierToggle("Option", isEnabled: {
-                            appModel.translateAndReplaceHotkeyModifiers & UInt32(optionKey) != 0
-                        }, setEnabled: {
-                            appModel.setTranslateAndReplaceHotkeyModifier(UInt32(optionKey), enabled: $0)
-                        })
-                        modifierToggle("Shift", isEnabled: {
-                            appModel.translateAndReplaceHotkeyModifiers & UInt32(shiftKey) != 0
-                        }, setEnabled: {
-                            appModel.setTranslateAndReplaceHotkeyModifier(UInt32(shiftKey), enabled: $0)
-                        })
-                        modifierToggle("Command", isEnabled: {
-                            appModel.translateAndReplaceHotkeyModifiers & UInt32(cmdKey) != 0
-                        }, setEnabled: {
-                            appModel.setTranslateAndReplaceHotkeyModifier(UInt32(cmdKey), enabled: $0)
-                        })
+                HStack {
+                    Button("Open Accessibility Settings") {
+                        appModel.openAccessibilitySettings()
                     }
 
-                    Button("Reset Translate & Replace Hotkey") {
-                        appModel.resetTranslateAndReplaceHotkeyToDefault()
-                    }
-
-                    Divider()
-
-                    HStack {
-                        Circle()
-                            .fill(appModel.hasAccessibilityAccess ? Color.green : Color.orange)
-                            .frame(width: 10, height: 10)
-                        Text(
-                            appModel.hasAccessibilityAccess
-                                ? LocalizedStringResource("Accessibility permission granted")
-                                : LocalizedStringResource("Accessibility permission required")
-                        )
-                        .foregroundStyle(.secondary)
-                    }
-
-                    HStack {
-                        Button("Open Accessibility Settings") {
-                            appModel.openAccessibilitySettings()
-                        }
-
-                        if !appModel.hasAccessibilityAccess {
-                            Button("Request Accessibility Access") {
-                                appModel.requestAccessibilityAccess()
-                            }
-                        }
-
-                        if appModel.shouldOfferAccessibilityRelaunch {
-                            Button("Relaunch Sasu") {
-                                appModel.relaunchSasu()
-                            }
+                    if !appModel.hasAccessibilityAccess {
+                        Button("Request Accessibility Access") {
+                            appModel.requestAccessibilityAccess()
                         }
                     }
 
                     if appModel.shouldOfferAccessibilityRelaunch {
-                        Text("If you enabled Sasu in Accessibility settings, quit and reopen Sasu before Translate & Replace works.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        Text("After enabling Accessibility for Sasu, macOS usually requires quitting and reopening Sasu before Translate & Replace works.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Relaunch Sasu") {
+                            appModel.relaunchSasu()
+                        }
                     }
+                }
+
+                if appModel.shouldOfferAccessibilityRelaunch {
+                    Text("If you enabled Sasu in Accessibility settings, quit and reopen Sasu before Translate & Replace works.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("After enabling Accessibility for Sasu, macOS usually requires quitting and reopening Sasu before Translate & Replace works.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func modifierToggle(
-        _ title: LocalizedStringResource,
-        isEnabled: @escaping () -> Bool,
-        setEnabled: @escaping (Bool) -> Void
-    ) -> some View {
-        Toggle(
-            title,
-            isOn: Binding(
-                get: isEnabled,
-                set: setEnabled
-            )
-        )
-        .toggleStyle(.checkbox)
     }
 
     private var captureSection: some View {

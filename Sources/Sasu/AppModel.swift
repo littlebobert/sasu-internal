@@ -79,58 +79,10 @@ final class AppModel: ObservableObject {
             applySelectedModelPreset()
         }
     }
-    @Published var hotkeyKeyCode: UInt32 {
-        didSet {
-            defaults.set(Int(hotkeyKeyCode), forKey: Self.hotkeyKeyCodeKey)
-            updateHotkeyRegistration()
-        }
+    @Published private(set) var hotkeyConfigurations: [HotkeyAction: HotkeyConfiguration]
+    var hotkeyDescription: String {
+        hotkeyConfiguration(for: .commandWheel).displayName
     }
-    @Published var hotkeyModifiers: UInt32 {
-        didSet {
-            defaults.set(Int(hotkeyModifiers), forKey: Self.hotkeyModifiersKey)
-            updateHotkeyRegistration()
-        }
-    }
-    @Published var captureAndAskHotkeyKeyCode: UInt32 {
-        didSet {
-            defaults.set(Int(captureAndAskHotkeyKeyCode), forKey: Self.captureAndAskHotkeyKeyCodeKey)
-            updateCaptureAndAskHotkeyRegistration()
-        }
-    }
-    @Published var captureAndAskHotkeyModifiers: UInt32 {
-        didSet {
-            defaults.set(Int(captureAndAskHotkeyModifiers), forKey: Self.captureAndAskHotkeyModifiersKey)
-            updateCaptureAndAskHotkeyRegistration()
-        }
-    }
-    @Published var translateSelectionHotkeyKeyCode: UInt32 {
-        didSet {
-            defaults.set(Int(translateSelectionHotkeyKeyCode), forKey: Self.translateSelectionHotkeyKeyCodeKey)
-            updateTranslateSelectionHotkeyRegistration()
-        }
-    }
-    @Published var translateSelectionHotkeyModifiers: UInt32 {
-        didSet {
-            defaults.set(Int(translateSelectionHotkeyModifiers), forKey: Self.translateSelectionHotkeyModifiersKey)
-            updateTranslateSelectionHotkeyRegistration()
-        }
-    }
-    @Published var translateAndReplaceHotkeyKeyCode: UInt32 {
-        didSet {
-            defaults.set(Int(translateAndReplaceHotkeyKeyCode), forKey: Self.translateAndReplaceHotkeyKeyCodeKey)
-            updateTranslateAndReplaceHotkeyRegistration()
-        }
-    }
-    @Published var translateAndReplaceHotkeyModifiers: UInt32 {
-        didSet {
-            defaults.set(Int(translateAndReplaceHotkeyModifiers), forKey: Self.translateAndReplaceHotkeyModifiersKey)
-            updateTranslateAndReplaceHotkeyRegistration()
-        }
-    }
-    @Published private(set) var hotkeyDescription = HotkeyConfiguration.defaultConfiguration.displayName
-    @Published private(set) var captureAndAskHotkeyDescription = HotkeyConfiguration.defaultCaptureAndAskConfiguration.displayName
-    @Published private(set) var translateSelectionHotkeyDescription = HotkeyConfiguration.defaultTranslateSelectionConfiguration.displayName
-    @Published private(set) var translateAndReplaceHotkeyDescription = HotkeyConfiguration.defaultTranslateAndReplaceConfiguration.displayName
     @Published private(set) var statusMessage = String(localized: "Set up invite access or add your API key, then use the Sasu command wheel.")
     @Published private(set) var errorMessage: String?
     @Published private(set) var shouldOfferPermissionRelaunch = false
@@ -175,14 +127,8 @@ final class AppModel: ObservableObject {
     private static let hasAnsweredSafariPageCapturePrimerKey = "hasAnsweredSafariPageCapturePrimer"
     private static let safariPageSendConfirmationCharacterThreshold = 8_000
     private static let selectedModelPresetIDKey = "selectedModelPresetID"
-    private static let hotkeyKeyCodeKey = "hotkeyKeyCode"
-    private static let hotkeyModifiersKey = "hotkeyModifiers"
-    private static let captureAndAskHotkeyKeyCodeKey = "captureAndAskHotkeyKeyCode"
-    private static let captureAndAskHotkeyModifiersKey = "captureAndAskHotkeyModifiers"
-    private static let translateSelectionHotkeyKeyCodeKey = "translateSelectionHotkeyKeyCode"
-    private static let translateSelectionHotkeyModifiersKey = "translateSelectionHotkeyModifiers"
-    private static let translateAndReplaceHotkeyKeyCodeKey = "translateAndReplaceHotkeyKeyCode"
-    private static let translateAndReplaceHotkeyModifiersKey = "translateAndReplaceHotkeyModifiers"
+    private static let didMigrateLegacyTranslateSelectionHotkeyKey =
+        "didMigrateLegacyTranslateSelectionHotkey"
     private static let hasAcknowledgedTranslateAndReplaceAccessibilityPrimerKey =
         "hasAcknowledgedTranslateAndReplaceAccessibilityPrimer"
     private static let hasAnsweredTranslateSelectionAccessibilityPrimerKey =
@@ -223,10 +169,8 @@ final class AppModel: ObservableObject {
     private let highlightOverlayController: HighlightOverlayController
     private let cursorProgressOverlayController: CursorProgressOverlayController
     private let commandWheelController: CommandWheelController
-    private var hotkeyManager: HotkeyManager?
-    private var captureAndAskHotkeyManager: HotkeyManager?
-    private var translateSelectionHotkeyManager: HotkeyManager?
-    private var translateAndReplaceHotkeyManager: HotkeyManager?
+    private var hotkeyManagers: [HotkeyAction: HotkeyManager] = [:]
+    private var isRecordingHotkey = false
     private var lastScreenshot: ScreenshotPayload?
     private var currentRequestTask: Task<Void, Never>?
     private var modelReadingTasks: [UUID: (requestID: UUID, task: Task<Void, Never>)] = [:] {
@@ -342,51 +286,12 @@ final class AppModel: ObservableObject {
             reasoningEffort: initialReasoningEffort,
             serviceTier: initialServiceTier
         ).id
-        let savedHotkeyKeyCode = UInt32(defaults.integer(forKey: Self.hotkeyKeyCodeKey))
-        self.hotkeyKeyCode = savedHotkeyKeyCode == 0
-            ? HotkeyConfiguration.defaultConfiguration.keyCode
-            : savedHotkeyKeyCode
-        let savedHotkeyModifiers = UInt32(defaults.integer(forKey: Self.hotkeyModifiersKey))
-        self.hotkeyModifiers = savedHotkeyModifiers == 0
-            ? HotkeyConfiguration.defaultConfiguration.modifiers
-            : savedHotkeyModifiers
-        let savedCaptureAndAskHotkeyKeyCode = UInt32(defaults.integer(forKey: Self.captureAndAskHotkeyKeyCodeKey))
-        self.captureAndAskHotkeyKeyCode = savedCaptureAndAskHotkeyKeyCode == 0
-            ? HotkeyConfiguration.defaultCaptureAndAskConfiguration.keyCode
-            : savedCaptureAndAskHotkeyKeyCode
-        let savedCaptureAndAskHotkeyModifiers = UInt32(defaults.integer(forKey: Self.captureAndAskHotkeyModifiersKey))
-        self.captureAndAskHotkeyModifiers = savedCaptureAndAskHotkeyModifiers == 0
-            ? HotkeyConfiguration.defaultCaptureAndAskConfiguration.modifiers
-            : savedCaptureAndAskHotkeyModifiers
-        let savedTranslateSelectionHotkeyKeyCode = UInt32(defaults.integer(forKey: Self.translateSelectionHotkeyKeyCodeKey))
-        let savedTranslateSelectionHotkeyModifiers = UInt32(defaults.integer(forKey: Self.translateSelectionHotkeyModifiersKey))
-        let savedTranslateSelectionConfiguration = HotkeyConfiguration(
-            keyCode: savedTranslateSelectionHotkeyKeyCode,
-            modifiers: savedTranslateSelectionHotkeyModifiers
+        Self.migrateLegacyTranslateSelectionHotkeyIfNeeded(in: defaults)
+        self.hotkeyConfigurations = Dictionary(
+            uniqueKeysWithValues: HotkeyAction.allCases.map { action in
+                (action, action.storedConfiguration(in: defaults))
+            }
         )
-        let shouldMigrateTranslateSelectionHotkey =
-            savedTranslateSelectionHotkeyKeyCode == 0
-            || savedTranslateSelectionHotkeyModifiers == 0
-            || savedTranslateSelectionConfiguration
-                == HotkeyConfiguration.legacyDefaultTranslateSelectionConfiguration
-        self.translateSelectionHotkeyKeyCode = shouldMigrateTranslateSelectionHotkey
-            ? HotkeyConfiguration.defaultTranslateSelectionConfiguration.keyCode
-            : savedTranslateSelectionHotkeyKeyCode
-        self.translateSelectionHotkeyModifiers = shouldMigrateTranslateSelectionHotkey
-            ? HotkeyConfiguration.defaultTranslateSelectionConfiguration.modifiers
-            : savedTranslateSelectionHotkeyModifiers
-        let savedTranslateAndReplaceHotkeyKeyCode = UInt32(defaults.integer(forKey: Self.translateAndReplaceHotkeyKeyCodeKey))
-        self.translateAndReplaceHotkeyKeyCode = savedTranslateAndReplaceHotkeyKeyCode == 0
-            ? HotkeyConfiguration.defaultTranslateAndReplaceConfiguration.keyCode
-            : savedTranslateAndReplaceHotkeyKeyCode
-        let savedTranslateAndReplaceHotkeyModifiers = UInt32(defaults.integer(forKey: Self.translateAndReplaceHotkeyModifiersKey))
-        self.translateAndReplaceHotkeyModifiers = savedTranslateAndReplaceHotkeyModifiers == 0
-            ? HotkeyConfiguration.defaultTranslateAndReplaceConfiguration.modifiers
-            : savedTranslateAndReplaceHotkeyModifiers
-        self.hotkeyDescription = hotkeyConfiguration.displayName
-        self.captureAndAskHotkeyDescription = captureAndAskHotkeyConfiguration.displayName
-        self.translateSelectionHotkeyDescription = translateSelectionHotkeyConfiguration.displayName
-        self.translateAndReplaceHotkeyDescription = translateAndReplaceHotkeyConfiguration.displayName
         refreshStoredAPIKeyPreview()
         refreshStoredAnthropicAPIKeyPreview()
         refreshStoredBackendAccessTokenPreview()
@@ -410,17 +315,8 @@ final class AppModel: ObservableObject {
         DiagnosticLogger.log("AppModel start. screenRecording=\(CGPreflightScreenCaptureAccess()) accessMode=\(accessMode.rawValue) hasInviteToken=\(hasStoredBackendAccessToken) hasAPIKey=\(hasStoredAPIKey)", category: "Lifecycle")
         closeUnmanagedSettingsWindows()
         closeRestoredSettingsWindowsAfterLaunch()
-        if hotkeyManager == nil {
-            updateHotkeyRegistration()
-        }
-        if captureAndAskHotkeyManager == nil {
-            updateCaptureAndAskHotkeyRegistration()
-        }
-        if translateSelectionHotkeyManager == nil {
-            updateTranslateSelectionHotkeyRegistration()
-        }
-        if translateAndReplaceHotkeyManager == nil {
-            updateTranslateAndReplaceHotkeyRegistration()
+        for action in HotkeyAction.allCases where hotkeyManagers[action] == nil {
+            registerHotkey(for: action)
         }
 
         registerAppActivationObserverIfNeeded()
@@ -1234,86 +1130,68 @@ final class AppModel: ObservableObject {
         transcriptTextSize -= Self.transcriptTextSizeStep
     }
 
-    func setHotkeyModifier(_ modifier: UInt32, enabled: Bool) {
-        if enabled {
-            hotkeyModifiers |= modifier
-        } else {
-            let updatedModifiers = hotkeyModifiers & ~modifier
-            guard updatedModifiers != 0 else {
-                errorMessage = String(localized: "Choose at least one modifier for the global hotkey.")
-                return
-            }
+    func hotkeyConfiguration(for action: HotkeyAction) -> HotkeyConfiguration {
+        hotkeyConfigurations[action] ?? action.defaultConfiguration
+    }
 
-            hotkeyModifiers = updatedModifiers
+    /// Turns every global hotkey off while Settings records a new one, so pressing a
+    /// combination Sasu already owns reaches the recorder instead of firing its action.
+    func setHotkeyRecording(_ isRecording: Bool) {
+        guard isRecording != isRecordingHotkey else { return }
+        isRecordingHotkey = isRecording
+
+        if isRecording {
+            hotkeyManagers.values.forEach { $0.unregister() }
+            hotkeyManagers.removeAll()
+        } else {
+            for action in HotkeyAction.allCases {
+                registerHotkey(for: action, announcesSuccess: false)
+            }
         }
     }
 
-    func resetHotkeyToDefault() {
-        hotkeyKeyCode = HotkeyConfiguration.defaultConfiguration.keyCode
-        hotkeyModifiers = HotkeyConfiguration.defaultConfiguration.modifiers
-        statusMessage = String(localized: "Command wheel hotkey reset to \(hotkeyDescription).")
-    }
-
-    func setCaptureAndAskHotkeyModifier(_ modifier: UInt32, enabled: Bool) {
-        if enabled {
-            captureAndAskHotkeyModifiers |= modifier
-        } else {
-            let updatedModifiers = captureAndAskHotkeyModifiers & ~modifier
-            guard updatedModifiers != 0 else {
-                errorMessage = String(localized: "Choose at least one modifier for the Capture & Ask hotkey.")
-                return
-            }
-
-            captureAndAskHotkeyModifiers = updatedModifiers
+    /// Changes a hotkey in one step. Returns why the change was refused, in which case
+    /// the previous hotkey is still the saved and registered one.
+    @discardableResult
+    func setHotkey(
+        _ configuration: HotkeyConfiguration,
+        for action: HotkeyAction
+    ) -> HotkeyChangeError? {
+        guard configuration != hotkeyConfiguration(for: action) else { return nil }
+        if let error = configuration.changeError(for: action, existing: hotkeyConfigurations) {
+            return error
         }
-    }
 
-    func resetCaptureAndAskHotkeyToDefault() {
-        captureAndAskHotkeyKeyCode = HotkeyConfiguration.defaultCaptureAndAskConfiguration.keyCode
-        captureAndAskHotkeyModifiers = HotkeyConfiguration.defaultCaptureAndAskConfiguration.modifiers
-        statusMessage = String(localized: "Capture & Ask hotkey reset to \(captureAndAskHotkeyDescription).")
-    }
-
-    func setTranslateSelectionHotkeyModifier(_ modifier: UInt32, enabled: Bool) {
-        if enabled {
-            translateSelectionHotkeyModifiers |= modifier
-        } else {
-            let updatedModifiers = translateSelectionHotkeyModifiers & ~modifier
-            guard updatedModifiers != 0 else {
-                errorMessage = String(localized: "Choose at least one modifier for the Translate Selection hotkey.")
-                return
-            }
-
-            translateSelectionHotkeyModifiers = updatedModifiers
+        let candidate = makeHotkeyManager(for: action, configuration: configuration)
+        do {
+            try candidate.register()
+        } catch {
+            return .registrationFailed(configuration)
         }
-    }
 
-    func resetTranslateSelectionHotkeyToDefault() {
-        translateSelectionHotkeyKeyCode = HotkeyConfiguration.defaultTranslateSelectionConfiguration.keyCode
-        translateSelectionHotkeyModifiers = HotkeyConfiguration.defaultTranslateSelectionConfiguration.modifiers
-        statusMessage = String(localized: "Translate Selection hotkey reset to \(translateSelectionHotkeyDescription).")
-    }
-
-    func setTranslateAndReplaceHotkeyModifier(_ modifier: UInt32, enabled: Bool) {
-        if enabled {
-            translateAndReplaceHotkeyModifiers |= modifier
+        hotkeyManagers[action]?.unregister()
+        if isRecordingHotkey {
+            // Recording keeps hotkeys off; setHotkeyRecording(false) registers this one.
+            candidate.unregister()
+            hotkeyManagers[action] = nil
         } else {
-            let updatedModifiers = translateAndReplaceHotkeyModifiers & ~modifier
-            guard updatedModifiers != 0 else {
-                errorMessage = String(localized: "Choose at least one modifier for the Translate & Replace hotkey.")
-                return
-            }
-
-            translateAndReplaceHotkeyModifiers = updatedModifiers
+            hotkeyManagers[action] = candidate
         }
+
+        hotkeyConfigurations[action] = configuration
+        action.store(configuration, in: defaults)
+        errorMessage = nil
+        statusMessage = hotkeyReadinessMessage
+        return nil
     }
 
-    func resetTranslateAndReplaceHotkeyToDefault() {
-        translateAndReplaceHotkeyKeyCode =
-            HotkeyConfiguration.defaultTranslateAndReplaceConfiguration.keyCode
-        translateAndReplaceHotkeyModifiers =
-            HotkeyConfiguration.defaultTranslateAndReplaceConfiguration.modifiers
-        statusMessage = String(localized: "Translate & Replace hotkey reset to \(translateAndReplaceHotkeyDescription).")
+    @discardableResult
+    func resetHotkeyToDefault(_ action: HotkeyAction) -> HotkeyChangeError? {
+        if let error = setHotkey(action.defaultConfiguration, for: action) {
+            return error
+        }
+        statusMessage = hotkeyResetMessage(for: action)
+        return nil
     }
 
     func captureAndAsk() {
@@ -1331,7 +1209,7 @@ final class AppModel: ObservableObject {
     func showCommandWheel() {
         let sourceApplication = NSWorkspace.shared.frontmostApplication
         commandWheelController.presentOrAdvance(
-            hotkeyModifiers: hotkeyModifiers
+            hotkeyModifiers: hotkeyConfiguration(for: .commandWheel).modifiers
         ) { [weak self] command in
             guard let self else { return }
             switch command {
@@ -2102,124 +1980,97 @@ final class AppModel: ObservableObject {
         NSWorkspace.shared.open(bundleURL)
     }
 
-    private var hotkeyConfiguration: HotkeyConfiguration {
-        HotkeyConfiguration(keyCode: hotkeyKeyCode, modifiers: hotkeyModifiers)
-    }
-
-    private var captureAndAskHotkeyConfiguration: HotkeyConfiguration {
-        HotkeyConfiguration(
-            keyCode: captureAndAskHotkeyKeyCode,
-            modifiers: captureAndAskHotkeyModifiers
-        )
-    }
-
-    private var translateSelectionHotkeyConfiguration: HotkeyConfiguration {
-        HotkeyConfiguration(
-            keyCode: translateSelectionHotkeyKeyCode,
-            modifiers: translateSelectionHotkeyModifiers
-        )
-    }
-
-    private var translateAndReplaceHotkeyConfiguration: HotkeyConfiguration {
-        HotkeyConfiguration(
-            keyCode: translateAndReplaceHotkeyKeyCode,
-            modifiers: translateAndReplaceHotkeyModifiers
-        )
-    }
-
     private var hotkeyReadinessMessage: String {
         String(localized: "Ready. Use \(hotkeyDescription) for the command wheel.")
     }
 
-    private func updateHotkeyRegistration() {
-        hotkeyManager?.unregister()
-        hotkeyManager = nil
-
-        hotkeyDescription = hotkeyConfiguration.displayName
-        let manager = HotkeyManager(configuration: hotkeyConfiguration, identifier: 1) { [weak self] in
-            Task { @MainActor in
-                self?.showCommandWheel()
-            }
-        }
-
-        do {
-            try manager.register()
-            hotkeyManager = manager
-            errorMessage = nil
-            statusMessage = hotkeyReadinessMessage
-        } catch {
-            errorMessage = String(localized: "Could not register \(hotkeyDescription): \(error.localizedDescription)")
-            statusMessage = String(localized: "Use the Sasu menu while the command wheel hotkey is unavailable.")
-        }
-    }
-
-    private func updateCaptureAndAskHotkeyRegistration() {
-        captureAndAskHotkeyManager?.unregister()
-        captureAndAskHotkeyManager = nil
-
-        captureAndAskHotkeyDescription = captureAndAskHotkeyConfiguration.displayName
-        let manager = HotkeyManager(configuration: captureAndAskHotkeyConfiguration, identifier: 2) { [weak self] in
-            Task { @MainActor in
-                self?.captureAndAsk()
-            }
-        }
-
-        do {
-            try manager.register()
-            captureAndAskHotkeyManager = manager
-            errorMessage = nil
-            statusMessage = hotkeyReadinessMessage
-        } catch {
-            errorMessage = String(localized: "Could not register \(captureAndAskHotkeyDescription): \(error.localizedDescription)")
-            statusMessage = String(localized: "Use Capture & Ask from the app while the hotkey is unavailable.")
-        }
-    }
-
-    private func updateTranslateSelectionHotkeyRegistration() {
-        translateSelectionHotkeyManager?.unregister()
-        translateSelectionHotkeyManager = nil
-
-        translateSelectionHotkeyDescription = translateSelectionHotkeyConfiguration.displayName
-        let manager = HotkeyManager(configuration: translateSelectionHotkeyConfiguration, identifier: 3) { [weak self] in
-            Task { @MainActor in
-                self?.translateVisibleSelection()
-            }
-        }
-
-        do {
-            try manager.register()
-            translateSelectionHotkeyManager = manager
-            errorMessage = nil
-            statusMessage = hotkeyReadinessMessage
-        } catch {
-            errorMessage = String(localized: "Could not register \(translateSelectionHotkeyDescription): \(error.localizedDescription)")
-            statusMessage = String(localized: "Use Translate Selection from the app while the hotkey is unavailable.")
-        }
-    }
-
-    private func updateTranslateAndReplaceHotkeyRegistration() {
-        translateAndReplaceHotkeyManager?.unregister()
-        translateAndReplaceHotkeyManager = nil
-
-        translateAndReplaceHotkeyDescription = translateAndReplaceHotkeyConfiguration.displayName
-        let manager = HotkeyManager(
-            configuration: translateAndReplaceHotkeyConfiguration,
-            identifier: 4
+    private func makeHotkeyManager(
+        for action: HotkeyAction,
+        configuration: HotkeyConfiguration
+    ) -> HotkeyManager {
+        HotkeyManager(
+            configuration: configuration,
+            identifier: action.registrationIdentifier
         ) { [weak self] in
             Task { @MainActor in
-                self?.translateAndReplaceSelection()
+                self?.performHotkeyAction(action)
             }
         }
+    }
+
+    private func performHotkeyAction(_ action: HotkeyAction) {
+        switch action {
+        case .commandWheel:
+            showCommandWheel()
+        case .captureAndAsk:
+            captureAndAsk()
+        case .translateSelection:
+            translateVisibleSelection()
+        case .translateAndReplace:
+            translateAndReplaceSelection()
+        }
+    }
+
+    /// Registers the saved hotkey for `action`. `announcesSuccess` is off when hotkeys
+    /// come back after recording, so an unrelated status or error is not wiped.
+    private func registerHotkey(for action: HotkeyAction, announcesSuccess: Bool = true) {
+        hotkeyManagers[action]?.unregister()
+        hotkeyManagers[action] = nil
+
+        let configuration = hotkeyConfiguration(for: action)
+        let manager = makeHotkeyManager(for: action, configuration: configuration)
 
         do {
             try manager.register()
-            translateAndReplaceHotkeyManager = manager
-            errorMessage = nil
-            statusMessage = hotkeyReadinessMessage
+            hotkeyManagers[action] = manager
+            if announcesSuccess {
+                errorMessage = nil
+                statusMessage = hotkeyReadinessMessage
+            }
         } catch {
-            errorMessage = String(localized: "Could not register \(translateAndReplaceHotkeyDescription): \(error.localizedDescription)")
-            statusMessage = String(localized: "Use Translate & Replace from the app while the hotkey is unavailable.")
+            errorMessage = String(localized: "Could not register \(configuration.displayName): \(error.localizedDescription)")
+            statusMessage = hotkeyUnavailableMessage(for: action)
         }
+    }
+
+    private func hotkeyUnavailableMessage(for action: HotkeyAction) -> String {
+        switch action {
+        case .commandWheel:
+            return String(localized: "Use the Sasu menu while the command wheel hotkey is unavailable.")
+        case .captureAndAsk:
+            return String(localized: "Use Capture & Ask from the app while the hotkey is unavailable.")
+        case .translateSelection:
+            return String(localized: "Use Translate Selection from the app while the hotkey is unavailable.")
+        case .translateAndReplace:
+            return String(localized: "Use Translate & Replace from the app while the hotkey is unavailable.")
+        }
+    }
+
+    private func hotkeyResetMessage(for action: HotkeyAction) -> String {
+        let description = hotkeyConfiguration(for: action).displayName
+        switch action {
+        case .commandWheel:
+            return String(localized: "Command wheel hotkey reset to \(description).")
+        case .captureAndAsk:
+            return String(localized: "Capture & Ask hotkey reset to \(description).")
+        case .translateSelection:
+            return String(localized: "Translate Selection hotkey reset to \(description).")
+        case .translateAndReplace:
+            return String(localized: "Translate & Replace hotkey reset to \(description).")
+        }
+    }
+
+    /// Translate Selection used to default to the combination Translate & Replace has now.
+    /// Move anyone still on that old default once, so choosing it on purpose later sticks.
+    private static func migrateLegacyTranslateSelectionHotkeyIfNeeded(in defaults: UserDefaults) {
+        guard !defaults.bool(forKey: didMigrateLegacyTranslateSelectionHotkeyKey) else { return }
+
+        let action = HotkeyAction.translateSelection
+        if action.storedConfiguration(in: defaults)
+            == HotkeyConfiguration.legacyDefaultTranslateSelectionConfiguration {
+            action.removeStoredConfiguration(from: defaults)
+        }
+        defaults.set(true, forKey: didMigrateLegacyTranslateSelectionHotkeyKey)
     }
 
     private func prepareScreenshotForQuery() async {
