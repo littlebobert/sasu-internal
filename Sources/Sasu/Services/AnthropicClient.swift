@@ -112,6 +112,46 @@ struct AnthropicClient {
         }
     }
 
+    func answerTextFollowUp(
+        credential: AIRequestCredential,
+        modelID: String,
+        reasoningEffort: String,
+        translationSourceLanguage: TranslationSourceLanguage,
+        prompt: String,
+        conversationContext: String?,
+        onPartialAnswer: (@Sendable (String) async -> Void)? = nil
+    ) async throws -> String {
+        let requestBody = MessagesRequest(
+            model: modelID,
+            maxTokens: Self.defaultMaxTokens,
+            stream: true,
+            messages: [
+                MessagesMessage(
+                    role: "user",
+                    content: [
+                        .text(AIRequestSupport.buildTextFollowUpPrompt(
+                            prompt: prompt,
+                            translationSourceLanguage: translationSourceLanguage,
+                            conversationContext: conversationContext
+                        ))
+                    ]
+                )
+            ],
+            outputConfig: Self.outputConfig(effort: reasoningEffort)
+        )
+
+        return try await AIRequestSupport.mappingURLCancellation {
+            try await sendMessagesRequest(
+                credential: credential,
+                requestBody: requestBody,
+                logSummary: "textFollowUp model=\(modelID), effort=\(reasoningEffort), contextCharacters=\(conversationContext?.count ?? 0)",
+                onPartialText: { text in
+                    await onPartialAnswer?(text)
+                }
+            )
+        }
+    }
+
     func requestJapaneseReadings(
         credential: AIRequestCredential,
         modelID: String,

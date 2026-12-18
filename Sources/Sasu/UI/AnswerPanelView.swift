@@ -576,9 +576,11 @@ struct AnswerPanelView: View {
             HStack(alignment: .top, spacing: 8) {
                 SelectAllTextField(
                     text: $appModel.followUpText,
-                    placeholder: appModel.isScreenshotPrepared
-                        ? String(localized: "Ask about this screenshot...")
-                        : String(localized: "Capture a screenshot or drop an image..."),
+                    placeholder: appModel.isFollowUpAboutText
+                        ? String(localized: "Ask about this text...")
+                        : (appModel.isScreenshotPrepared
+                            ? String(localized: "Ask about this screenshot...")
+                            : String(localized: "Capture a screenshot or drop an image...")),
                     selectAllTrigger: appModel.querySelectionNonce,
                     isEnabled: !appModel.isRequestInFlight,
                     onSubmit: {

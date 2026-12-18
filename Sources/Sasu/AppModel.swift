@@ -138,6 +138,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var hasAccessibilityAccess = false
     @Published private(set) var isRequestInFlight = false
     @Published private(set) var isScreenshotPrepared = false
+    // True while the newest thing the user brought in is translated text
+    // rather than a screenshot, so a follow-up is answered from the
+    // transcript instead of an older, unrelated screenshot.
+    @Published private(set) var isFollowUpAboutText = false
     @Published private(set) var screenshotPreviewImage: NSImage?
     @Published private(set) var lastResponse: AssistantResponse?
     @Published private(set) var currentHighlightSuggestion: HighlightSuggestion?
@@ -1032,6 +1036,37 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func answerTextFollowUp(
+        credential: AIRequestCredential,
+        prompt: String,
+        conversationContext: String?,
+        onPartialAnswer: (@Sendable (String) async -> Void)?
+    ) async throws -> String {
+        switch selectedModelPreset.provider {
+        case .openAI:
+            return try await openAIClient.answerTextFollowUp(
+                credential: credential,
+                modelID: modelID,
+                reasoningEffort: reasoningEffort,
+                serviceTier: requestServiceTier,
+                translationSourceLanguage: translationSourceLanguage,
+                prompt: prompt,
+                conversationContext: conversationContext,
+                onPartialAnswer: onPartialAnswer
+            )
+        case .anthropic:
+            return try await anthropicClient.answerTextFollowUp(
+                credential: credential,
+                modelID: modelID,
+                reasoningEffort: reasoningEffort,
+                translationSourceLanguage: translationSourceLanguage,
+                prompt: prompt,
+                conversationContext: conversationContext,
+                onPartialAnswer: onPartialAnswer
+            )
+        }
+    }
+
     // Longer text costs more to annotate than the furigana is worth; it keeps
     // the local macOS readings.
     private static let modelReadingsMaxSourceCharacters = 2_000
@@ -1401,6 +1436,13 @@ final class AppModel: ObservableObject {
         }
         let followUp = followUpText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !followUp.isEmpty else { return }
+        if isFollowUpAboutText {
+            followUpText = ""
+            currentRequestTask = Task {
+                await runTextFollowUp(prompt: followUp)
+            }
+            return
+        }
         guard lastScreenshot != nil else {
             errorMessage = String(localized: "Capture a screenshot or drop an image before sending a follow-up.")
             return
@@ -1489,6 +1531,7 @@ final class AppModel: ObservableObject {
     func clearTranscript() {
         cancelModelReadingTasks()
         transcriptMessages.removeAll()
+        isFollowUpAboutText = false
         lastResponse = nil
         errorMessage = nil
         shouldOfferPermissionRelaunch = false
@@ -2192,6 +2235,7 @@ final class AppModel: ObservableObject {
             let screenshot = await screenshotIncludingSafariPageContextIfNeeded(capturedScreenshot)
             let isFirstScreenshot = transcriptMessages.isEmpty
             lastScreenshot = screenshot
+            isFollowUpAboutText = false
             screenshotPreviewImage = NSImage(data: screenshot.pngData)
             isScreenshotPrepared = true
             appendScreenshotMessage(for: screenshot)
@@ -2283,6 +2327,7 @@ final class AppModel: ObservableObject {
     private func stageImportedImage(from data: Data) throws {
         let screenshot = try ScreenshotPayload.importedImage(from: data)
         lastScreenshot = screenshot
+        isFollowUpAboutText = false
         screenshotPreviewImage = NSImage(data: screenshot.pngData)
         isScreenshotPrepared = true
         appendScreenshotMessage(for: screenshot)
@@ -2370,6 +2415,7 @@ final class AppModel: ObservableObject {
                 sourceKind: .clipboard
             )
             transcriptMessages.append(sourceMessage)
+            isFollowUpAboutText = true
 
             try Task.checkCancellation()
             let credential = try requestCredential()
@@ -2461,6 +2507,7 @@ final class AppModel: ObservableObject {
                 sourceKind: .selection
             )
             transcriptMessages.append(sourceMessage)
+            isFollowUpAboutText = true
 
             try Task.checkCancellation()
             let credential = try requestCredential()
@@ -2514,6 +2561,68 @@ final class AppModel: ObservableObject {
             let diagnostic = "Selected text translation failed. errorType=\(String(reflecting: type(of: error))) description=\(error.localizedDescription)"
             DiagnosticLogger.log(diagnostic, category: "OpenAI")
             Self.logger.error("\(diagnostic, privacy: .public)")
+        }
+
+        isRequestInFlight = false
+        resetStreamingResponse()
+        cursorProgressOverlayController.hide()
+        currentRequestTask = nil
+        let shouldActivateAnswerWindow = NSApp.isActive
+        answerWindowController.show(appModel: self, activate: shouldActivateAnswerWindow)
+        if !shouldActivateAnswerWindow {
+            requestUserAttentionIfNeeded()
+        }
+    }
+
+    private func runTextFollowUp(prompt: String) async {
+        isRequestInFlight = true
+        resetStreamingResponse()
+        errorMessage = nil
+        shouldOfferPermissionRelaunch = false
+        currentHighlightSuggestion = nil
+        hideHighlight()
+        statusMessage = String(localized: "Sending follow-up...")
+        Self.logger.info("Starting text follow-up flow. model=\(self.modelID, privacy: .public), reasoning=\(self.reasoningEffort, privacy: .public), serviceTier=\(self.requestServiceTier, privacy: .public)")
+        let conversationContext = transcriptContextForRequest(
+            characterLimit: Self.textFollowUpContextCharacterLimit
+        )
+        transcriptMessages.append(ChatTranscriptMessage(role: .user, text: prompt))
+
+        do {
+            try Task.checkCancellation()
+            let credential = try requestCredential()
+
+            statusMessage = String(localized: "Asking AI...")
+            cursorProgressOverlayController.show(status: String(localized: "Asking AI…"))
+            answerWindowController.show(appModel: self)
+            let result = try await answerTextFollowUp(
+                credential: credential,
+                prompt: prompt,
+                conversationContext: conversationContext,
+                onPartialAnswer: { [weak self] partialAnswer in
+                    await self?.receiveStreamedAnswer(partialAnswer)
+                }
+            )
+            try Task.checkCancellation()
+            let answer = Self.normalizedAnswerText(result)
+
+            lastResponse = AssistantResponse(
+                text: answer,
+                prompt: prompt,
+                actionSuggestion: nil
+            )
+            transcriptMessages.append(ChatTranscriptMessage(role: .assistant, text: answer))
+            statusMessage = String(localized: "Answer ready.")
+            Self.logger.info("Text follow-up answer ready. characters=\(answer.count), contextCharacters=\(conversationContext?.count ?? 0)")
+        } catch is CancellationError {
+            statusMessage = String(localized: "Request stopped.")
+            errorMessage = nil
+            Self.logger.info("Text follow-up cancelled.")
+        } catch {
+            errorMessage = error.localizedDescription
+            transcriptMessages.append(ChatTranscriptMessage(role: .error, text: error.localizedDescription))
+            statusMessage = String(localized: "Something went wrong.")
+            Self.logger.error("Text follow-up failed: \(error.localizedDescription, privacy: .public)")
         }
 
         isRequestInFlight = false
@@ -2692,6 +2801,7 @@ final class AppModel: ObservableObject {
                     ? await screenshotIncludingSafariPageContextIfNeeded(capturedScreenshot)
                     : capturedScreenshot
                 lastScreenshot = screenshot
+                isFollowUpAboutText = false
                 screenshotPreviewImage = NSImage(data: screenshot.pngData)
                 isScreenshotPrepared = true
                 if mode.showsCaptureDetailsInTranscript {
@@ -2935,7 +3045,12 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func transcriptContextForRequest() -> String? {
+    // A text follow-up has no screenshot to fall back on, so it keeps far more
+    // of the transcript than a screenshot question does; otherwise a long
+    // translated passage would lose its beginning.
+    private static let textFollowUpContextCharacterLimit = 24_000
+
+    private func transcriptContextForRequest(characterLimit: Int = 4_000) -> String? {
         let messages = transcriptMessages
             .filter { $0.role != .error && $0.role != .screenshot }
             .suffix(10)
@@ -2945,11 +3060,11 @@ final class AppModel: ObservableObject {
 
         guard !messages.isEmpty else { return nil }
 
-        if messages.count <= 4_000 {
+        if messages.count <= characterLimit {
             return messages
         }
 
-        return String(messages.suffix(4_000))
+        return String(messages.suffix(characterLimit))
     }
 
     private func groundedSuggestion(

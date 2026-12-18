@@ -196,6 +196,30 @@ struct TranslationDirection {
         """
     }
 
+    static func textFollowUpLanguageBehaviorInstructions(
+        for preferredLanguages: [String],
+        sourceLanguage: TranslationSourceLanguage = .japanese
+    ) -> String {
+        let answerLanguageInstruction: String
+        switch interfaceLanguage(for: preferredLanguages) {
+        case .japanese:
+            answerLanguageInstruction = "- Always answer in Japanese, even if the user's request is in English."
+        case .traditionalChinese:
+            answerLanguageInstruction = "- Always answer in Traditional Chinese, even if the user's request is in English or Japanese."
+        case .simplifiedChinese:
+            answerLanguageInstruction = "- Always answer in Simplified Chinese, even if the user's request is in English or Japanese."
+        case .english:
+            answerLanguageInstruction = "- Answer in the same language as the user's request unless the user asks otherwise."
+        }
+
+        return """
+        Language behavior:
+        \(answerLanguageInstruction)
+        - When you quote words or phrases from the translated text, keep them in their original language.
+        - When the user asks for a translation, expect the source language to be \(sourceLanguage.promptLanguageName) unless they explicitly say otherwise.
+        """
+    }
+
     private static var traditionalChineseScreenshotInstructions: String {
         """
         Language behavior:

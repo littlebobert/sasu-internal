@@ -114,6 +114,47 @@ struct OpenAIClient {
         }
     }
 
+    func answerTextFollowUp(
+        credential: AIRequestCredential,
+        modelID: String,
+        reasoningEffort: String,
+        serviceTier: String,
+        translationSourceLanguage: TranslationSourceLanguage,
+        prompt: String,
+        conversationContext: String?,
+        onPartialAnswer: (@Sendable (String) async -> Void)? = nil
+    ) async throws -> String {
+        let requestBody = ResponsesRequest(
+            model: modelID,
+            input: [
+                ResponsesInput(
+                    role: "user",
+                    content: [
+                        .inputText(AIRequestSupport.buildTextFollowUpPrompt(
+                            prompt: prompt,
+                            translationSourceLanguage: translationSourceLanguage,
+                            conversationContext: conversationContext
+                        ))
+                    ]
+                )
+            ],
+            reasoning: Self.reasoningConfiguration(modelID: modelID, effort: reasoningEffort),
+            serviceTier: Self.serviceTierParameter(serviceTier),
+            stream: true
+        )
+
+        return try await AIRequestSupport.mappingURLCancellation {
+            try await sendResponsesRequest(
+                credential: credential,
+                requestBody: requestBody,
+                logSummary: "textFollowUp model=\(modelID), reasoning=\(reasoningEffort), serviceTier=\(serviceTier), contextCharacters=\(conversationContext?.count ?? 0)",
+                onPartialText: { text in
+                    await onPartialAnswer?(text)
+                }
+            )
+        }
+    }
+
     func requestJapaneseReadings(
         credential: AIRequestCredential,
         modelID: String,

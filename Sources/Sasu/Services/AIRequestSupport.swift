@@ -200,6 +200,46 @@ enum AIRequestSupport {
         return parts.joined(separator: "\n")
     }
 
+    // A follow-up to a text translation has no screenshot, so the transcript
+    // is the only source the model can answer from.
+    static func buildTextFollowUpPrompt(
+        prompt: String,
+        translationSourceLanguage: TranslationSourceLanguage,
+        conversationContext: String?,
+        preferredLanguages: [String] = TranslationDirection.preferredUserInterfaceLanguages
+    ) -> String {
+        var parts = [
+            "User request:",
+            prompt,
+            "",
+            "Context:",
+            "- The user is following up on text they translated with Sasu.",
+            "- No screenshot or image is attached. Answer from the conversation text alone, and do not describe or assume anything about the user's screen.",
+            "",
+            TranslationDirection.textFollowUpLanguageBehaviorInstructions(
+                for: preferredLanguages,
+                sourceLanguage: translationSourceLanguage
+            ),
+            "",
+            "Return inline Markdown only, using paragraphs separated by blank lines, emphasis, bold, inline code, and links. Do not use headings, lists, block quotes, tables, fenced code blocks, thematic rules, or HTML. Do not wrap the answer in JSON."
+        ]
+
+        if let conversationContext, !conversationContext.isEmpty {
+            parts.insert(
+                contentsOf: [
+                    "Conversation context so far:",
+                    conversationContext,
+                    "",
+                    "The most recent \"Clipboard text:\" or \"Selected text:\" entry is the text the user translated, and the Sasu reply after it is the translation. Treat them as the subject of the user's request unless the request says otherwise.",
+                    ""
+                ],
+                at: 0
+            )
+        }
+
+        return parts.joined(separator: "\n")
+    }
+
     static func buildJapaneseReadingsPrompt(sourceText: String) -> String {
         """
         Task: add furigana readings to Japanese text.
