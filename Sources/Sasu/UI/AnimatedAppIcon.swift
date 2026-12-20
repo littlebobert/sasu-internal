@@ -2,11 +2,11 @@ import AppKit
 import AVFoundation
 import SwiftUI
 
-/// The landing page's pencil sketch of the icon, in the icon's shape, as in Karui for Mac's
+/// The landing page's clip of the icon, a shogi pawn printed in ink turning over, in the icon's shape, as in Karui for Mac's
 /// About window. The still stays underneath and is all that shows with Reduce Motion on;
 /// the video plays only while its window is on screen.
 struct AnimatedAppIcon: View {
-    /// The bundled sketch: `<name>.jpg` for the still and `<name>.mp4` for the flipbook.
+    /// The bundled clip: `<name>.jpg` for the still and `<name>.mp4` for the flipbook.
     let name: String
     /// Shown under the video while it starts, when that's not the finished still.
     var firstFrameName: String?
