@@ -125,13 +125,20 @@ struct SelectAllTextField: NSViewRepresentable {
     }
 }
 
-private final class SubmitTextView: NSTextView {
+final class SubmitTextView: NSTextView {
     var placeholderString = ""
     var onSubmit: (() -> Void)?
     var onImageDrop: ((Data) -> Void)?
     var onImageDropTargeted: ((Bool) -> Void)?
 
     override func keyDown(with event: NSEvent) {
+        // While an input method is composing (Japanese, Chinese, Korean), Return and
+        // Space belong to it: Return confirms the text, so it must not send.
+        if hasMarkedText() {
+            super.keyDown(with: event)
+            return
+        }
+
         let isReturn = event.keyCode == 36 || event.keyCode == 76
         let isShiftReturn = event.modifierFlags.contains(.shift)
 
