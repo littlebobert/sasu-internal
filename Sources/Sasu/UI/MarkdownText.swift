@@ -143,16 +143,49 @@ func attributedMarkdownText(_ markdown: String, fontSize: CGFloat) -> NSMutableA
         ],
         range: fullRange
     )
-    applyFallbackFonts(to: result, baseFont: baseFont)
+    applyInlineStyles(to: result, baseFont: baseFont)
+    applyFallbackFonts(to: result)
     addDetectedLinks(to: result)
 
     return result
 }
 
-private func applyFallbackFonts(
+/// AppKit draws a run's inline presentation intent in fonts of its own, over
+/// the fonts set here: code turns into a monospaced font with no Japanese, so
+/// Japanese in backticks drew nothing (it was still there to copy). Each intent
+/// becomes a real font instead, and the intent goes.
+private func applyInlineStyles(
     to attributedString: NSMutableAttributedString,
     baseFont: NSFont
 ) {
+    let fullRange = NSRange(location: 0, length: attributedString.length)
+
+    attributedString.enumerateAttribute(.inlinePresentationIntent, in: fullRange) { value, range, _ in
+        guard let rawValue = (value as? NSNumber)?.uintValue else { return }
+        let intent = InlinePresentationIntent(rawValue: rawValue)
+
+        var font = intent.contains(.code)
+            ? NSFont.monospacedSystemFont(ofSize: baseFont.pointSize, weight: .regular)
+            : baseFont
+        var traits: NSFontDescriptor.SymbolicTraits = []
+        if intent.contains(.stronglyEmphasized) { traits.insert(.bold) }
+        if intent.contains(.emphasized) { traits.insert(.italic) }
+        if !traits.isEmpty {
+            let descriptor = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(traits))
+            font = NSFont(descriptor: descriptor, size: font.pointSize) ?? font
+        }
+
+        attributedString.addAttribute(.font, value: font, range: range)
+        if intent.contains(.strikethrough) {
+            attributedString.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range)
+        }
+    }
+
+    attributedString.removeAttribute(.inlinePresentationIntent, range: fullRange)
+}
+
+/// Gives each character its run's font, or a font that has the character.
+private func applyFallbackFonts(to attributedString: NSMutableAttributedString) {
     let string = attributedString.string as NSString
     let fullRange = NSRange(location: 0, length: string.length)
 
@@ -160,12 +193,14 @@ private func applyFallbackFonts(
         in: fullRange,
         options: [.byComposedCharacterSequences, .substringNotRequired]
     ) { _, characterRange, _, _ in
+        let runFont = attributedString.attribute(.font, at: characterRange.location, effectiveRange: nil) as? NSFont
+            ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
         let fallbackFont = CTFontCreateForString(
-            baseFont,
+            runFont,
             string,
             CFRange(location: characterRange.location, length: characterRange.length)
         )
-        guard CTFontCopyPostScriptName(fallbackFont) != baseFont.fontName as CFString else {
+        guard CTFontCopyPostScriptName(fallbackFont) != runFont.fontName as CFString else {
             return
         }
 
