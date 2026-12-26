@@ -45,7 +45,8 @@ Otherwise the patch version is bumped automatically (for example, 0.1.6 -> 0.1.7
 With --notes or --notes-file, the provided English release notes are used
 as-is and translated to Japanese, Traditional Chinese, and Simplified Chinese
 (no diff-based note generation).
-Repeat --notes for multiple bullets, or put one bullet per line in a file.
+Repeat --notes for several notes, or put one per line in a file, as plain
+sentences without bullets.
 
 Examples:
   ./Scripts/deploy-github-release.sh --notes "Added automatic updates."
@@ -588,7 +589,7 @@ for language, translated_items in (
         )
 
 with open(markdown_path, "w") as handle:
-    handle.write("\n".join(en) + "\n")
+    handle.write("\n\n".join(en) + "\n")
 
 with open(pair_path, "w") as handle:
     json.dump(
@@ -639,7 +640,7 @@ with open(pair_path, "w") as handle:
     )
 
 with open(markdown_path, "w") as handle:
-    handle.write("\n".join(english_notes) + "\n")
+    handle.write("\n\n".join(english_notes) + "\n")
 PY
 fi
 
